@@ -198,6 +198,8 @@ export interface SessionSummary {
   parentSessionId?: SessionId
   /** Coarse durable origin used by navigation surfaces; never proves resumability. */
   origin?: 'subagent'
+  /** Presentation surface discriminator; side-chat children are hidden from ordinary navigation. */
+  surface?: 'side-chat'
   /** Session working directory (header.cwd passthrough); absent when unrecorded. */
   cwd?: string
   /**

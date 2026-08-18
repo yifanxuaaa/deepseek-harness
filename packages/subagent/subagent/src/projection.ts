@@ -100,11 +100,13 @@ const identitySchema = z.discriminatedUnion('mode', [
     mode: z.literal('one-shot'),
     label: z.string().optional(),
     seq: z.number().int().nonnegative(),
+    surface: z.literal('side-chat').optional(),
   }).strict(),
   z.object({
     mode: z.literal('continuable'),
     label: z.string(),
     seq: z.number().int().nonnegative(),
+    surface: z.literal('side-chat').optional(),
   }).strict(),
 ]).nullable() as unknown as z.ZodType<SubagentIdentityProjection | null>
 
@@ -124,8 +126,14 @@ function descriptorIdentity(event: SessionEvent): SubagentIdentityProjection | u
       mode: 'one-shot',
       ...descriptor.label !== undefined ? { label: descriptor.label } : {},
       seq: event.seq,
+      ...descriptor.surface !== undefined ? { surface: descriptor.surface } : {},
     }
-    : { mode: 'continuable', label: descriptor.label, seq: event.seq }
+    : {
+      mode: 'continuable',
+      label: descriptor.label,
+      seq: event.seq,
+      ...descriptor.surface !== undefined ? { surface: descriptor.surface } : {},
+    }
 }
 
 /**

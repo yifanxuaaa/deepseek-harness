@@ -186,7 +186,7 @@ function CatalogLoadingRows({
   t: TranslateNS<typeof NS>
 }) {
   const children = Object.values(summaries).filter(summary => (
-    summary.origin === 'subagent' && summary.parentId === parentSessionId
+    summary.origin === 'subagent' && summary.surface !== 'side-chat' && summary.parentId === parentSessionId
   ))
   if (children.length === 0) return <div className={css.notice}>{t('loading.label')}</div>
   return children.map(summary => (
@@ -213,8 +213,9 @@ function CatalogRows({
   parentSessionId, catalog, catalogs, summaries, expanded, level, now,
   openChild, refresh, toggleBranch, closeCatalog, t,
 }: CatalogRowsProps & { t: TranslateNS<typeof NS> }) {
-  const emptyLoading = catalog.state === 'loading' && catalog.entries.length === 0
-  const reserveDisclosure = catalog.entries.some(
+  const entries = catalog.entries.filter(entry => entry.kind !== 'child' || entry.surface !== 'side-chat')
+  const emptyLoading = catalog.state === 'loading' && entries.length === 0
+  const reserveDisclosure = entries.some(
     entry => entry.kind === 'child' && entry.hasChildren,
   )
   return (
@@ -240,7 +241,7 @@ function CatalogRows({
           </button>
         </div>
       )}
-      {catalog.entries.map((entry) => {
+      {entries.map((entry) => {
         if (entry.kind === 'diagnostic') {
           const reason = diagnosticReason(entry, t)
           return (
@@ -279,7 +280,7 @@ function CatalogRows({
         const totalTokens = tokenTotal(summary?.projectionValues?.tokenUsage)
         const durationMs = activityDuration(
           summary,
-          entry.activity,
+          entry.activity ?? 'inactive',
           now,
         )
         const tokenMetric = totalTokens === undefined
@@ -424,7 +425,7 @@ export function SubagentCatalogAction({
   const observedCatalogs = useRef(new Set<SessionId>())
   const setCatalogOpenRef = useRef(setCatalogOpen)
   setCatalogOpenRef.current = setCatalogOpen
-  const healthy = catalog?.entries.filter(entry => entry.kind === 'child') ?? []
+  const healthy = catalog?.entries.filter(entry => entry.kind === 'child' && entry.surface !== 'side-chat') ?? []
   const descendants = useMemo(
     () => indexSubagentDescendants(summaries).get(sessionId) ?? NO_DESCENDANTS,
     [sessionId, summaries],

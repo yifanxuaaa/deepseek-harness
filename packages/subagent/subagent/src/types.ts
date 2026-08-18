@@ -15,6 +15,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { ObjectJsonSchema, ToolRestriction } from '@deepseek-ai/dsh-tools'
 import type { SubagentDescriptorData } from './descriptor.ts'
+import type { InheritedContextSegment, ParentContextCursor } from '@deepseek-ai/dsh-session'
 
 /** Identifies one accepted subagent run across its lifecycle event pair. */
 export type SubagentRunId = Branded<'SubagentRunId'>
@@ -169,6 +170,8 @@ export interface ContinuableCreateRequest {
   readonly sessionId: SessionId
   /** The delegating parent agent whose history a seeding provider reads. */
   readonly parent: Agent
+  /** Presentation surface requested by the continuation caller. */
+  readonly surface?: 'side-chat'
   /**
    * Caller cancellation, which owns preparation only until the manager accepts
    * the initial prompt into the child's inbox.
@@ -189,6 +192,16 @@ export interface ContinuableCreateSpec {
    * `CreateAgentOptions.seed`: contiguous from seq 0, lossless JSON, balanced.
    */
   readonly seed?: readonly SessionEvent[]
+  /**
+   * Optional request-only parent projection captured at the fork boundary.
+   * The child owns this projection state; raw parent events are never copied
+   * into the child log.
+   */
+  readonly inheritedContext?: {
+    readonly forkSeedBoundary?: number
+    readonly cursor: ParentContextCursor
+    readonly segments: readonly InheritedContextSegment[]
+  }
 }
 
 /**

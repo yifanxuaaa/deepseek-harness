@@ -131,6 +131,7 @@ export class FakeApiClient implements IApiClient {
     history: (payload: unknown) => this.record('subagent.history', payload, Promise.resolve(ok({
       events: [],
       hasMore: false,
+      activity: 'inactive' as const,
     }))),
     prompt: (payload: unknown) => this.record('subagent.prompt', payload, Promise.resolve(ok({
       messageId: 'fake-message' as never,

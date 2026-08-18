@@ -5,6 +5,7 @@ import type {
   LlmCallConfig,
   LlmCallConfigAdapterDefaults,
   LlmFailure,
+  Message,
   StreamChunk,
   TokenUsage,
   ToolResultMessage,
@@ -83,6 +84,8 @@ export interface SessionHeader {
    * This is presentation metadata, not proof that the child is continuable.
    */
   readonly origin?: 'subagent'
+  /** Presentation surface used by the child-session catalog. */
+  readonly surface?: 'side-chat'
   /**
    * Delegation depth: absent (zero) for a top-level session, parent depth + 1
    * for a subagent child. Persisted so a recursion budget survives restart and
@@ -116,6 +119,7 @@ export interface CreateSessionOptions {
     readonly createdAt?: number
     readonly seedLength?: number
     readonly origin?: 'subagent'
+    readonly surface?: 'side-chat'
     readonly delegationDepth?: number
     readonly agentPreset?: string
   }
@@ -330,6 +334,25 @@ export interface SessionEventMap {
    * so tolerating concurrent writers needs a signal beyond the log.
    */
   'session/end-seed': Record<string, never>
+  /**
+   * Durable inherited-context cursor for a forked side chat.  It is log-only:
+   * the request-context waterfall reads the latest record and the ordered
+   * surface remains owned by the child conversation.
+   */
+  'sidechat/context': {
+    parentSessionId: string
+    surfaceGeneration: number
+    stableSurfaceNodes: number[]
+    stableStepBoundary?: { turn: number; step: number }
+    forkSeedBoundary?: number
+    segments: Array<{
+      sourceSessionId: string
+      sourceGeneration: number
+      sourceSurfaceStart: number
+      sourceSurfaceEnd: number
+      messages: Message[]
+    }>
+  }
 }
 
 /** The appendable event-type keys of {@link SessionEventMap}, plugin-merged extensions included. */

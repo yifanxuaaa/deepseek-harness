@@ -39,6 +39,7 @@ export interface HeaderLine {
   parentSession?: SessionId
   seedLength?: number
   origin?: 'subagent'
+  surface?: 'side-chat'
   delegationDepth: number
   agentPreset?: string
 }
@@ -58,6 +59,7 @@ export function toHeaderLine(header: SessionHeader): HeaderLine {
     ...header.parentSession !== undefined ? { parentSession: header.parentSession } : {},
     ...header.seedLength !== undefined ? { seedLength: header.seedLength } : {},
     ...header.origin !== undefined ? { origin: header.origin } : {},
+    ...header.surface !== undefined ? { surface: header.surface } : {},
     delegationDepth: header.delegationDepth ?? 0,
     ...header.agentPreset !== undefined ? { agentPreset: header.agentPreset } : {},
   }
@@ -80,6 +82,7 @@ export function fromHeaderLine(line: HeaderLine): SessionHeader {
     ...line.parentSession !== undefined ? { parentSession: line.parentSession } : {},
     ...line.seedLength !== undefined ? { seedLength: line.seedLength } : {},
     ...line.origin !== undefined ? { origin: line.origin } : {},
+    ...line.surface !== undefined ? { surface: line.surface } : {},
     delegationDepth: line.delegationDepth,
     ...line.agentPreset !== undefined ? { agentPreset: line.agentPreset } : {},
   }
@@ -102,6 +105,8 @@ function isHeaderLine(value: unknown): value is HeaderLine {
     && !Object.is((value as { delegationDepth: number }).delegationDepth, -0)
     && ((value as { origin?: unknown }).origin === undefined
       || (value as { origin?: unknown }).origin === 'subagent')
+    && ((value as { surface?: unknown }).surface === undefined
+      || (value as { surface?: unknown }).surface === 'side-chat')
     && ((value as { agentPreset?: unknown }).agentPreset === undefined
       || typeof (value as { agentPreset?: unknown }).agentPreset === 'string')
   )

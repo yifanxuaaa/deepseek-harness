@@ -54,6 +54,8 @@ interface SubagentDescriptorBase {
   readonly mode: 'one-shot' | 'continuable'
   /** The `ctx.subagents` provider name that established the child. */
   readonly provider: string
+  /** Presentation discriminator for a continuable side chat. */
+  readonly surface?: 'side-chat'
 }
 
 /** A session-backed subagent that cannot be cold-resumed after its run. */
@@ -115,6 +117,8 @@ export interface ContinuableSubagentDescriptorInput extends SubagentDescriptorIn
   readonly persona?: string
   /** Requested child tool scoping. */
   readonly toolFilter?: ToolRestriction
+  /** Optional UI projection discriminator; identity remains the child id. */
+  readonly surface?: 'side-chat'
 }
 
 /** Inputs {@link snapshotSubagentDescriptor} validates and detaches. */
@@ -135,6 +139,7 @@ const CONTINUABLE_DESCRIPTOR_KEYS = new Set([
   'agentModel',
   'persona',
   'toolFilter',
+  'surface',
 ])
 const TOOL_FILTER_KEYS = new Set(['allow', 'deny'])
 
@@ -235,6 +240,10 @@ function parseSubagentDescriptor(value: unknown): SubagentDescriptorData | undef
   const toolFilter = Object.hasOwn(value, 'toolFilter')
     ? parseToolFilter(value['toolFilter'])
     : undefined
+  const surface = value['surface'] === undefined ? undefined : value['surface']
+  if (surface !== undefined && surface !== 'side-chat') {
+    throw new Error('persisted subagent descriptor surface must be "side-chat"')
+  }
   return {
     version: SUBAGENT_DESCRIPTOR_VERSION,
     mode,
@@ -244,6 +253,7 @@ function parseSubagentDescriptor(value: unknown): SubagentDescriptorData | undef
     ...agentModel !== undefined ? { agentModel } : {},
     ...persona !== undefined ? { persona } : {},
     ...toolFilter !== undefined ? { toolFilter } : {},
+    ...surface !== undefined ? { surface } : {},
   }
 }
 
@@ -285,6 +295,7 @@ export function snapshotSubagentDescriptor(input: SubagentDescriptorInput): Suba
       ...input.agentModel !== undefined ? { agentModel: input.agentModel } : {},
       ...input.persona !== undefined ? { persona: input.persona } : {},
       ...input.toolFilter !== undefined ? { toolFilter: input.toolFilter } : {},
+      ...input.surface !== undefined ? { surface: input.surface } : {},
     }
   const snapshot = snapshotJsonValue(candidate)
   if (snapshot === undefined) {

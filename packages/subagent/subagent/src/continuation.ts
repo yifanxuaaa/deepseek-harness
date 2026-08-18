@@ -31,9 +31,9 @@ import type {
   CreateAgentOptions,
 } from '@deepseek-ai/dsh-agent'
 import { boundContextSummary, createUserMessage, errorChain } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, Message, MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { InheritedContextSegment, ModelContextProjection, ParentContextCursor, Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { ToolRestriction } from '@deepseek-ai/dsh-tools'
 import { foldSubagentDescriptor, snapshotSubagentDescriptor } from './descriptor.ts'
@@ -121,6 +121,8 @@ export interface ContinuableStartSpec {
   readonly request: Omit<SubagentStartRequest, 'label' | 'signal' | 'outputSchema'>
   /** Caller cancellation, owning the operation only until inbox acceptance. */
   readonly signal: AbortSignal
+  /** Optional presentation surface; side chats use the existing child id. */
+  readonly surface?: 'side-chat'
 }
 
 /** Identities returned once a continuable child accepted its initial prompt. */
@@ -237,6 +239,15 @@ interface Activation {
   announced: boolean
   /** Renewed whenever a settlement watcher must re-observe quiescence. */
   poke: PromiseWithResolvers<void>
+  /** Live inherited parent projection for a side-chat Activation. */
+  context?: SideChatContextState
+}
+
+interface SideChatContextState {
+  readonly forkSeedBoundary?: number
+  cursor: ParentContextCursor
+  segments: InheritedContextSegment[]
+  projection?: ModelContextProjection
 }
 
 /** Inputs shared by fresh and resumed Activation materialization. */
@@ -254,6 +265,11 @@ interface MaterializeInputs {
     meta: NonNullable<CreateAgentOptions['meta']>
     /** Policy captured at the delegation boundary: the parent's sandbox override plus the approval pin. */
     delegatedPolicies: DelegatedPolicyOverrides
+  }
+  inheritedContext?: {
+    readonly forkSeedBoundary?: number
+    readonly cursor: ParentContextCursor
+    readonly segments: readonly InheritedContextSegment[]
   }
   agentOptions: AgentOptions
   composition: { persona?: string | undefined; toolFilter?: ToolRestriction | undefined }
@@ -420,6 +436,7 @@ export class SubagentContinuationManager {
       ...agentModel !== undefined ? { agentModel } : {},
       ...request.persona !== undefined ? { persona: request.persona } : {},
       ...request.toolFilter !== undefined ? { toolFilter: request.toolFilter } : {},
+      ...spec.surface !== undefined ? { surface: spec.surface } : {},
     })
     // Capture before the first await: a later parent switch belongs to the
     // parent's future, not to this child.
@@ -428,6 +445,7 @@ export class SubagentContinuationManager {
     const prepared = await this.host.prepareContinuable(spec.provider, {
       sessionId: childId,
       parent,
+      ...spec.surface === undefined ? {} : { surface: spec.surface },
       signal: spec.signal,
     })
     spec.signal.throwIfAborted()
@@ -440,7 +458,8 @@ export class SubagentContinuationManager {
         childId,
         provider: spec.provider,
         parent,
-        create: { seed, meta: childSessionMeta(parent, childDepth, lineageSeedLength), delegatedPolicies },
+        create: { seed, meta: childSessionMeta(parent, childDepth, lineageSeedLength, spec.surface), delegatedPolicies },
+        ...prepared.inheritedContext === undefined ? {} : { inheritedContext: prepared.inheritedContext },
         agentOptions: resolveChildAgentOptions(parent, request.agentOptions, childDepth),
         composition: { persona: request.persona, toolFilter: request.toolFilter },
         signal: spec.signal,
@@ -493,6 +512,7 @@ export class SubagentContinuationManager {
         if (activation.disposal !== undefined) {
           return activation.disposal.then(() => undefined, () => undefined)
         }
+        await this.synchronizeParentContext(activation, parent)
         return this.submitAdmitted(activation, content, options.source, parent, options.signal)
       })
       /* v8 ignore start -- only the lost-cutoff arm above returns undefined, so only that
@@ -502,6 +522,37 @@ export class SubagentContinuationManager {
       options.signal.throwIfAborted()
       /* v8 ignore stop */
     }
+  }
+
+  /**
+   * Refresh a side-chat's inherited parent projection while holding the same
+   * child lock as message admission.  The durable cursor is written to the
+   * child before the in-memory cursor advances, so a failed append retries
+   * from the previous cursor on the next delivery.
+   */
+  private async synchronizeParentContext(activation: Activation, parent: Agent): Promise<void> {
+    const state = activation.context
+    if (state === undefined) return
+    const { createModelContextProjection, sessionSurfaceReader } = await import('@deepseek-ai/dsh-session')
+    const projection = createModelContextProjection(sessionSurfaceReader(parent.session))
+    const delta = projection.deltaSince(state.cursor)
+    if (delta.kind === 'noop') return
+    // An append can extend the inherited suffix without rebuilding its stable
+    // prefix. A compaction replacement invalidates that suffix and therefore
+    // deliberately reloads the already-compacted projection once.
+    const nextSegments = delta.kind === 'append'
+      ? [...state.segments, ...delta.segments]
+      : projection.inheritedAfterForkSeed()
+    const nextState: SideChatContextState = {
+      ...state.forkSeedBoundary === undefined ? {} : { forkSeedBoundary: state.forkSeedBoundary },
+      cursor: delta.cursor,
+      segments: nextSegments,
+      projection,
+    }
+    appendSideChatContext(activation.handle.agent.session, nextState)
+    state.cursor = nextState.cursor
+    state.segments = nextState.segments
+    state.projection = projection
   }
 
   /**
@@ -912,6 +963,9 @@ export class SubagentContinuationManager {
     }
     let activation: Activation
     try {
+      const inheritedContext = descriptor.surface === 'side-chat'
+        ? latestSideChatContext(loaded.events)
+        : undefined
       activation = await this.materialize({
         childId,
         provider: descriptor.provider,
@@ -921,6 +975,7 @@ export class SubagentContinuationManager {
           ...descriptor.agentModel !== undefined ? { model: descriptor.agentModel } : {},
         },
         composition: { persona: descriptor.persona, toolFilter: descriptor.toolFilter },
+        ...inheritedContext === undefined ? {} : { inheritedContext },
         signal: options.signal,
       })
     } catch (error: unknown) {
@@ -993,6 +1048,15 @@ export class SubagentContinuationManager {
     // `AgentRegistry.enter()` is the authoritative collision boundary for an id
     // some other owner holds — a duplicate would reject there with rollback.
     inputs.signal.throwIfAborted()
+    const context = inputs.inheritedContext === undefined
+      ? undefined
+      : {
+        ...inputs.inheritedContext.forkSeedBoundary === undefined
+          ? {}
+          : { forkSeedBoundary: inputs.inheritedContext.forkSeedBoundary },
+        cursor: inputs.inheritedContext.cursor,
+        segments: [...inputs.inheritedContext.segments],
+      } satisfies SideChatContextState
     const setup = (childCtx: Context): AgentSetupCommit => {
       // Only fresh creation seeds the delegation policy onto the child's own
       // log (after any fork seed, so fresh policy wins stale seed state); a
@@ -1001,6 +1065,12 @@ export class SubagentContinuationManager {
         appendDelegatedPolicyOverrides((childCtx.agent as Agent).session, create.delegatedPolicies)
       }
       applyChildComposition(childCtx, parent, inputs.composition)
+      if (context !== undefined) {
+        childCtx.on('agent/request-context', async ({ agent }, next) => {
+          const base = await next()
+          return mergeInheritedContext(agent, base, context.segments)
+        })
+      }
       return this.setupRegistry.apply(childCtx)
     }
     const observer = this.host.observeActivation(provider, childId, parent)
@@ -1037,6 +1107,7 @@ export class SubagentContinuationManager {
       accepted: new Set(),
       announced: false,
       poke: Promise.withResolvers<void>(),
+      ...context === undefined ? {} : { context },
     }
     // After transfer, any failure must dispose the created handle, remove the
     // Activation, and roll back parent ownership before rejecting.
@@ -1044,6 +1115,7 @@ export class SubagentContinuationManager {
     try {
       inputs.signal.throwIfAborted()
       this.assertAdmitting(parent)
+      if (context !== undefined) appendSideChatContext(handle.agent.session, context)
       this.acquireOwnership(parent, childId)
       // Every accepted id leaves the inbox exactly once, through dequeue or
       // discard. Clearing it there is what lets `stateOf()` distinguish a truly
@@ -1477,6 +1549,78 @@ export class SubagentContinuationManager {
     }
     return persistence
   }
+}
+
+/** Persist one complete projection snapshot before publishing its cursor. */
+function appendSideChatContext(session: Session, state: SideChatContextState): void {
+  session.append('sidechat/context', {
+    parentSessionId: state.cursor.parentSessionId,
+    surfaceGeneration: state.cursor.surfaceGeneration,
+    stableSurfaceNodes: [...state.cursor.stableSurfaceNodes],
+    ...state.cursor.stableStepBoundary === undefined
+      ? {}
+      : { stableStepBoundary: { ...state.cursor.stableStepBoundary } },
+    ...state.forkSeedBoundary === undefined ? {} : { forkSeedBoundary: state.forkSeedBoundary },
+    segments: state.segments.map(segment => ({
+      sourceSessionId: segment.sourceSessionId,
+      sourceGeneration: segment.sourceGeneration,
+      sourceSurfaceStart: segment.sourceSurfaceStart,
+      sourceSurfaceEnd: segment.sourceSurfaceEnd,
+      messages: [...segment.messages],
+    })),
+  })
+}
+
+function latestSideChatContext(events: readonly SessionEvent[]): {
+  readonly forkSeedBoundary?: number
+  readonly cursor: ParentContextCursor
+  readonly segments: readonly InheritedContextSegment[]
+} | undefined {
+  const event = events.findLast(candidate => candidate.type === 'sidechat/context')
+  if (event === undefined || event.type !== 'sidechat/context') return undefined
+  const data = event.data
+  return {
+    ...data.forkSeedBoundary === undefined ? {} : { forkSeedBoundary: data.forkSeedBoundary },
+    cursor: {
+      parentSessionId: data.parentSessionId,
+      surfaceGeneration: data.surfaceGeneration,
+      stableSurfaceNodes: [...data.stableSurfaceNodes],
+      ...data.stableStepBoundary === undefined
+        ? {}
+        : { stableStepBoundary: { ...data.stableStepBoundary } },
+    },
+    segments: data.segments.map(segment => ({
+      sourceSessionId: segment.sourceSessionId,
+      sourceGeneration: segment.sourceGeneration,
+      sourceSurfaceStart: segment.sourceSurfaceStart,
+      sourceSurfaceEnd: segment.sourceSurfaceEnd,
+      messages: [...segment.messages],
+    })),
+  }
+}
+
+/** Add inherited roles before the current child prompt without logging them. */
+function mergeInheritedContext(
+  agent: Agent,
+  base: Message[],
+  segments: readonly InheritedContextSegment[],
+): Message[] {
+  const inherited = segments.flatMap(segment => segment.messages)
+  if (inherited.length === 0) return base
+  const existing = new Set(base.map(message => String(message.id)))
+  const additions = inherited.filter(message => !existing.has(String(message.id)))
+  if (additions.length === 0) return base
+
+  const stepStart = agent.session.events.findLast(event => event.type === 'step/start')?.seq
+  const promptIds = stepStart === undefined
+    ? []
+    : agent.session.events
+      .filter(event => event.seq > stepStart && event.type === 'user/message')
+      .map(event => event.type === 'user/message' ? String(event.data.id) : '')
+  const insertAt = promptIds
+    .map(id => base.findIndex(message => String(message.id) === id))
+    .find(index => index >= 0) ?? base.length
+  return [...base.slice(0, insertAt), ...additions, ...base.slice(insertAt)]
 }
 
 export type { SubagentDescriptorData }

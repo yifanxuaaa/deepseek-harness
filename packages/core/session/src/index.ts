@@ -31,6 +31,24 @@ export { decodeStorageRecord, packChunkRuns } from './chunk-rows.ts'
 export type { ChunkRow, StorageRecord } from './chunk-rows.ts'
 export type { SessionSurface, SurfaceFoldReplacement, SurfaceFoldResult } from './surface.ts'
 export { deriveEventMessage, foldSurface, isAppendSurfaceEvent, isReplacementSurfaceEvent, isSurfaceEvent, isSurfaceEligibleType } from './surface.ts'
+export {
+  createAppendOnlyContextDelta,
+  createCompactionReplacementDelta,
+  createModelContextProjection,
+  ModelContextProjection,
+  selectBalancedForkSeed,
+  sessionSurfaceReader,
+} from './model-context.ts'
+export type {
+  ForkSeedPlan,
+  InheritedContextSegment,
+  ModelContextDelta,
+  ModelContextNode,
+  ModelContextSnapshot,
+  ParentContextCursor,
+  SessionSurfaceReader,
+  StableStepBoundary,
+} from './model-context.ts'
 export { canonicalHeader, foldRequestHeader, headerEquals } from './request-header.ts'
 export { KNOWN_SESSION_EVENT_TYPES } from './known-event-types.ts'
 
@@ -124,6 +142,9 @@ function validateSessionHeader(id: SessionId, input: unknown): SessionHeader {
   }
   if (record.origin !== undefined && record.origin !== 'subagent') {
     throw new Error('session header origin must be "subagent"')
+  }
+  if (record.surface !== undefined && record.surface !== 'side-chat') {
+    throw new Error('session header surface must be "side-chat"')
   }
   if (record.delegationDepth !== undefined
     && (typeof record.delegationDepth !== 'number' || !Number.isSafeInteger(record.delegationDepth) || record.delegationDepth < 0)) {
@@ -882,6 +903,7 @@ export class SessionStore extends Service {
       ...meta?.parentSession === undefined ? {} : { parentSession: meta.parentSession },
       ...meta?.seedLength === undefined ? {} : { seedLength: meta.seedLength },
       ...meta?.origin === undefined ? {} : { origin: meta.origin },
+      ...meta?.surface === undefined ? {} : { surface: meta.surface },
       ...meta?.delegationDepth === undefined ? {} : { delegationDepth: meta.delegationDepth },
       ...meta?.agentPreset === undefined ? {} : { agentPreset: meta.agentPreset },
     }

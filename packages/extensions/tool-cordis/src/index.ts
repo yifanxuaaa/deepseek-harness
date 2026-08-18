@@ -16,6 +16,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { missingServices, providedServices } from './inspect.ts'
+import { registerHostInspectProvider } from './inspect-registration.ts'
 import {
   presentDefineCall, presentInspectListCall, presentInspectQueryCall, presentInspectSelfCall, presentRunCall,
   presentStopCall, presentUndefineCall,
@@ -35,7 +36,12 @@ function requireAgent(exec: ToolExecution): Agent {
 export function apply(ctx: Context): void {
   ctx.systemPrompt.section({ name: 'tool:cordis', order: 115, text: CORDIS_SYSTEM_PROMPT })
   for (const provider of hostInspectProviders(ctx)) {
-    ctx.effect(() => ctx.cordisInspect.register(provider), `tool-cordis: inspect ${provider.manifest.id}`)
+    // Host inspect providers live on one process-global registry while preset
+    // generations are session-scoped. A hot-reloaded/re-resumed preset can
+    // therefore encounter a provider that its previous generation already
+    // registered. The provider is static and safe to retain; only install it
+    // when this process does not already have the same global ID.
+    ctx.effect(() => registerHostInspectProvider(ctx, provider), `tool-cordis: inspect ${provider.manifest.id}`)
   }
 
   ctx.tools.register(defineTool({

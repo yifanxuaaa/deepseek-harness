@@ -239,6 +239,17 @@ describe('SubagentRuntime.startContinuable', () => {
     expect(loaded.meta.origin).toBe('subagent')
   })
 
+  it('persists side-chat surface metadata without changing the child identity', async () => {
+    const { ctx, parent } = await setup([textResponse('answer')])
+    const started = await ctx.subagents.startContinuable({ ...startSpec(parent), surface: 'side-chat' })
+    await waitNoActivation(ctx, started.childId)
+
+    const loaded = await ctx.sessionPersistence.load(started.childId)
+    const descriptor = loaded.events.find(event => event.type === 'subagent/descriptor')
+    expect(descriptor?.type === 'subagent/descriptor' ? descriptor.data.surface : undefined).toBe('side-chat')
+    expect(loaded.meta.surface).toBe('side-chat')
+  })
+
   it('rolls the child back completely when the caller signal aborts before acceptance', async () => {
     const { ctx, parent } = await setup([textResponse('unused')])
     const controller = new AbortController()

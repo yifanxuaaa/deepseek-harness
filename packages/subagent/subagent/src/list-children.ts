@@ -55,6 +55,8 @@ export type SubagentListEntry =
     readonly activity: 'running' | 'inactive'
     /** Whether a direct descendant has durable `origin: 'subagent'`. */
     readonly hasChildren: boolean
+    /** Optional presentation surface discriminator. */
+    readonly surface?: 'side-chat'
   } & (
     | {
       /** A terminal one-shot child. */
@@ -423,6 +425,7 @@ function childRow(
       ...identity.label !== undefined ? { label: identity.label } : {},
       activity,
       hasChildren,
+      ...identity.surface !== undefined ? { surface: identity.surface } : {},
     }
     : {
       kind: 'child',
@@ -431,6 +434,7 @@ function childRow(
       label: identity.label,
       activity,
       hasChildren,
+      ...identity.surface !== undefined ? { surface: identity.surface } : {},
     }
 }
 

@@ -504,6 +504,7 @@ function sessionListUpdatedAt(header: SessionHeader, metadata: SessionListMetada
 function sessionListFields(header: SessionHeader, events: readonly SessionEvent[] = []): {
   parentSessionId?: SessionId
   origin?: 'subagent'
+  surface?: 'side-chat'
   cwd?: string
   agentPreset?: string
 } {
@@ -514,6 +515,7 @@ function sessionListFields(header: SessionHeader, events: readonly SessionEvent[
   return {
     ...header.parentSession === undefined ? {} : { parentSessionId: header.parentSession },
     ...header.origin === undefined ? {} : { origin: header.origin },
+    ...header.surface === undefined ? {} : { surface: header.surface },
     ...header.cwd === undefined ? {} : { cwd: header.cwd },
     ...agentPreset === undefined ? {} : { agentPreset },
   }
@@ -2578,12 +2580,14 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         try {
           const entries = await ctx.subagents.listChildren(request.payload.parentSessionId, signal)
           return ok(request, {
-            entries: entries.map(entry => entry.kind === 'child'
-              ? {
-                ...entry,
-                activity: ctx.agents.get(entry.id)?.status === 'running' ? 'running' : 'inactive',
-              }
-              : entry),
+            entries: entries
+              .filter(entry => entry.kind !== 'child' || entry.surface !== 'side-chat')
+              .map(entry => entry.kind === 'child'
+                ? {
+                  ...entry,
+                  activity: ctx.agents.get(entry.id)?.status === 'running' ? 'running' : 'inactive',
+                }
+                : entry),
             parentAvailable: ctx.agents.get(request.payload.parentSessionId) !== undefined,
           })
         } catch (error: unknown) {
@@ -2613,6 +2617,13 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           parentSessionId, childSessionId, mode,
         }, signal)
         if (verified.error !== undefined) return err(request, verified.error)
+        if (verified.entry === undefined) {
+          return err(request, {
+            code: 'internal',
+            message: 'subagent catalog returned no child entry',
+            details: { childSessionId },
+          })
+        }
         // The generic-history data plane: an attached child serves its
         // in-memory snapshot and the registry's live watermark projections; a
         // cold child is one persistence inspection plus a detached fold.
@@ -2671,7 +2682,11 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           })
         }
         const page = historyPage(ctx, events, beforeSeq, maxMessages)
-        return ok(request, { ...page, ...projections === undefined ? {} : { projections } })
+        return ok(request, {
+          ...page,
+          activity: verified.entry.activity,
+          ...projections === undefined ? {} : { projections },
+        })
       },
 
       async prompt(request, signal) {

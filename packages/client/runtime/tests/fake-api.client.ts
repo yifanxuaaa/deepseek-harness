@@ -159,8 +159,8 @@ export class FakeApiClient implements IApiClient {
 
   onSubagentList: (payload: unknown) => Promise<RpcResponse<{ entries: never[]; parentAvailable: boolean }>>
     = () => Promise.resolve(ok({ entries: [], parentAvailable: true }))
-  onSubagentHistory: (payload: unknown) => Promise<RpcResponse<{ events: never[]; hasMore: boolean }>>
-    = () => Promise.resolve(ok({ events: [], hasMore: false }))
+  onSubagentHistory: (payload: unknown) => Promise<RpcResponse<{ events: never[]; hasMore: boolean; activity: 'inactive' }>>
+    = () => Promise.resolve(ok({ events: [], hasMore: false, activity: 'inactive' as const }))
   onSubagentPrompt: (payload: unknown) => Promise<RpcResponse<{ messageId: never }>>
     = () => Promise.resolve(ok({ messageId: 'fake-message' as never }))
 

@@ -58,6 +58,19 @@ The shared [storage codec](src/chunk-rows.ts) losslessly converts event sequence
 
 This package owns ordered surface projection, replacement validation, replay, and the type guards that distinguish append-origin from replacement events. The [surface type catalog](../../../docs/subsystems/session.md#surface-types) owns the exact shapes and field semantics. A human transcript must project append-origin events rather than `session.surface`, because landed replacements shadow history the reader already saw; model-facing consumers continue to read `session.surface`.
 
+### Side-chat model context (`model-context.ts`)
+
+`createModelContextProjection()` is the UI-independent projection used by
+continuable fork surfaces. It reads the canonical surface, includes user
+messages and completed assistant/tool steps (including completed steps in an
+open parent turn), and excludes incomplete model output. It returns a durable
+cursor plus append and ordinal-based compaction replacement deltas. The fork
+seed ends at the latest balanced `turn/end`; inherited segments start after
+that boundary, so a child never duplicates its seed. A cursor is published
+only after the child appends its `sidechat/context` snapshot, and a changed
+`surface.replaceGeneration` causes a replacement delta rather than a second
+summary pass.
+
 ### Request-header reconstruction (`request-header.ts`)
 
 `request/header` records a full canonical snapshot of the non-history request envelope with reason `initial`, `resume`, or `change`. Its optional `adapterDefaults` map marks effective `reasoningEffort` or `maxTokens` values materialized by exact-model resolution, allowing the next request proposal to distinguish them from explicit conversation settings. `foldRequestHeader()` selects the latest snapshot; legacy delta events and the removed `fallback` reason are rejected. See the [reconstructable-requests Agent Note](../../../.agents/notes/implemented/architecture/2026-07-05-reconstructable-requests.md).

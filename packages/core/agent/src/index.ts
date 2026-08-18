@@ -96,6 +96,7 @@ export interface CreateAgentOptions {
     readonly parentSession?: SessionId
     readonly seedLength?: number
     readonly origin?: 'subagent'
+    readonly surface?: 'side-chat'
     readonly delegationDepth?: number
     readonly agentPreset?: string
   }

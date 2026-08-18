@@ -9,8 +9,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import { createModelContextProjection, selectBalancedForkSeed, sessionSurfaceReader } from '@deepseek-ai/dsh-session'
 import type {
   ContinuableCreateRequest,
   ContinuableCreateSpec,
@@ -38,22 +37,6 @@ export const Config: z<Config> = z.object({
 })
 
 /**
- * The balanced completed-turn prefix of `parent`'s log: every event up to and including the
- * last `turn/end`. The in-flight turn is excluded; before any completed turn the child starts
- * fresh. Because live sequence numbers equal array indexes, the result remains a valid seed
- * beginning at sequence zero.
- * @param parent - the agent whose session log to slice.
- * @returns the seed events, contiguous from seq 0; empty when no turn has completed.
- */
-function completedTurnPrefix(parent: Agent): SessionEvent[] {
-  const events = parent.session.events
-  const lastEnd = events.findLast(e => e.type === 'turn/end')
-  if (lastEnd === undefined) return []
-  // seq === array index (the append contract), so slice up to and including it.
-  return events.slice(0, lastEnd.seq + 1)
-}
-
-/**
  * The fork provider. Supports `depthLimit` and `outputSchema` (via the shared
  * in-process structured runtime), plus `toolFilter`/`persona` (scoped
  * restrict() and a scoped shadowing persona section).
@@ -66,7 +49,7 @@ class ForkInProcessProvider implements SubagentProvider {
   constructor(readonly name: string) {}
 
   start(request: ResolvedSubagentStartRequest) {
-    const seed = completedTurnPrefix(request.parent)
+    const seed = [...selectBalancedForkSeed(request.parent.session.events).seed]
     return startInProcessRun(request, {
       // Only pass a seed when there's a completed turn to inherit; an empty seed
       // is equivalent to a fresh child, so omit it to keep the session unseeded.
@@ -84,8 +67,22 @@ class ForkInProcessProvider implements SubagentProvider {
     // The fork prefix is captured ONCE, at creation: it becomes part of the
     // child's own durable transcript, so a later cold resume replays that
     // prefix instead of re-forking the parent's newer history.
-    const seed = completedTurnPrefix(request.parent)
-    return Promise.resolve(seed.length > 0 ? { seed } : {})
+    const projection = createModelContextProjection(sessionSurfaceReader(request.parent.session))
+    const seedPlan = projection.planForkSeed()
+    if (request.surface !== 'side-chat') {
+      return Promise.resolve({
+        ...seedPlan.seed.length > 0 ? { seed: [...seedPlan.seed] } : {},
+      })
+    }
+    const snapshot = projection.snapshot()
+    return Promise.resolve({
+      ...seedPlan.seed.length > 0 ? { seed: [...seedPlan.seed] } : {},
+      inheritedContext: {
+        ...seedPlan.boundarySeq === undefined ? {} : { forkSeedBoundary: seedPlan.boundarySeq },
+        cursor: snapshot.cursor,
+        segments: projection.inheritedAfterForkSeed(),
+      },
+    })
   }
 }
 

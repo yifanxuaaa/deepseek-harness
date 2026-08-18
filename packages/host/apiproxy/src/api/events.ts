@@ -131,6 +131,7 @@ export type HostFrame =
     blank: boolean
     parentSessionId?: SessionId
     origin?: 'subagent'
+    surface?: 'side-chat'
     cwd?: string
     agentPreset?: string
   }

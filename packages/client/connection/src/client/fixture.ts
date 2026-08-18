@@ -2513,7 +2513,10 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         const log = logs.get(request.payload.childSessionId) ?? []
         return Promise.resolve(ok(
           request,
-          pageOf(log, request.payload.beforeSeq, request.payload.maxMessages ?? 50),
+          {
+            ...pageOf(log, request.payload.beforeSeq, request.payload.maxMessages ?? 50),
+            activity: 'inactive' as const,
+          },
         ))
       },
       prompt: request => Promise.resolve(ok(request, {

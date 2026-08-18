@@ -55,6 +55,8 @@ export interface SessionSummary {
   parentId?: SessionId
   /** Coarse durable origin for navigation filtering; not a continuation capability. */
   origin?: 'subagent'
+  /** Presentation surface discriminator; ordinary navigation omits side chats. */
+  surface?: 'side-chat'
   running: boolean
   /** User interaction currently blocking this session (sidebar amber-dot state). */
   pendingInteraction?: PendingInteractionStatus
@@ -408,6 +410,13 @@ export class SessionRuntime implements ISessions {
     return this.manager.refreshSubagents(parentSessionId)
   }
 
+  readSubagentHistory(
+    address: SubagentAddress,
+    options?: { beforeSeq?: number; maxMessages?: number },
+  ): Promise<RpcResult<{ events: import('@deepseek-ai/dsh-api-remotes/client').HistoryEntry[]; hasMore: boolean; activity?: 'running' | 'inactive' }>> {
+    return this.manager.readSubagentHistory(address, options)
+  }
+
   noteAgentPreset(sessionId: SessionId, agentPreset: string): void {
     this.manager.noteAgentPreset(sessionId, agentPreset)
   }
@@ -664,6 +673,7 @@ export class SessionRuntime implements ISessions {
     const ids: SessionId[] = []
     const byId: Record<SessionId, SessionSummary> = {}
     for (const entry of items) {
+      if (entry.surface === 'side-chat') continue
       ids.push(entry.sessionId)
       byId[entry.sessionId] = {
         id: entry.sessionId,
@@ -682,6 +692,7 @@ export class SessionRuntime implements ISessions {
         ...(entry.cwd !== undefined ? { cwd: entry.cwd } : {}),
         ...(entry.parentSessionId !== undefined ? { parentId: entry.parentSessionId } : {}),
         ...(entry.origin !== undefined ? { origin: entry.origin } : {}),
+        ...(entry.surface !== undefined ? { surface: entry.surface } : {}),
         ...(entry.agentPreset !== undefined ? { agentPreset: entry.agentPreset } : {}),
       }
     }
@@ -714,22 +725,22 @@ export class SessionRuntime implements ISessions {
         address = this.manager.navigationAddress(address.parentSessionId)
       }
     }
+    const visibleCurrent = current !== undefined && byId[current] !== undefined ? current : undefined
     const persisted = this.selection.getSnapshot().sessionId
     // No current (cleared, or masked gap) wipes the persisted cell — a reload
     // stays on empty; the in-memory selection still resurfaces a masked id.
-    if (current === undefined) {
+    if (visibleCurrent === undefined) {
       if (persisted !== undefined) this.selection.set({})
-    } else if (byId[current] !== undefined
-      && (persisted !== current
+    } else if (persisted !== visibleCurrent
         || this.selection.getSnapshot().subagentAddress?.childSessionId !== currentAddress?.childSessionId
         || this.selection.getSnapshot().subagentAddress?.parentSessionId !== currentAddress?.parentSessionId
-        || this.selection.getSnapshot().subagentAddress?.mode !== currentAddress?.mode)) {
+        || this.selection.getSnapshot().subagentAddress?.mode !== currentAddress?.mode) {
       this.selection.set({
-        sessionId: current,
+        sessionId: visibleCurrent,
         ...(currentAddress === undefined ? {} : { subagentAddress: currentAddress }),
       })
     }
-    this.list.set({ ids, byId, current, phase, subagentsByParent, jobsBySession, currentAddress })
+    this.list.set({ ids, byId, current: visibleCurrent, phase, subagentsByParent, jobsBySession, currentAddress })
     this.pruneScopes()
   }
 

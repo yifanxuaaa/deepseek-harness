@@ -36,6 +36,8 @@ export type SubagentIdentityProjection =
      * not from a fork seed's replayed ancestor descriptor.
      */
     seq: number
+    /** Optional UI projection discriminator. */
+    surface?: 'side-chat'
   }
   | {
     /** A resumable conversation. */
@@ -44,6 +46,8 @@ export type SubagentIdentityProjection =
     label: string
     /** Seq of the folded descriptor event; see the one-shot arm for the own-suffix proof. */
     seq: number
+    /** Optional UI projection discriminator. */
+    surface?: 'side-chat'
   }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {

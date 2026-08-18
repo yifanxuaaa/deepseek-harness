@@ -76,6 +76,14 @@ The manager derives three internal residency conditions from Agent quiescence an
 
 The manager reserves the child identity, resolves the durable descriptor, calls `ctx.agents.create()` (or `ctx.agents.resume()` for cold resume) through a private activation-owner scope, installs the returned `AgentHandle` in the Activation, establishes any continuable-parent ownership, and then submits the prompt. Cold resume never dispatches through a provider because the persisted Session already holds the initial prefix and the folded descriptor is the whole reconstruction input.
 
+Side-chat continuations use the same durable child id and `send_message` API,
+with descriptor/header `surface: "side-chat"`. The fork provider supplies the
+balanced seed once and a request-only inherited-context projection thereafter.
+Parent surface changes are synchronized under the child lock and persisted as
+`sidechat/context` before the cursor advances. Side-chat rows are omitted from
+ordinary child catalogs and navigation, while their durable sessions remain
+readable through an explicit side-chat surface.
+
 ### Settlement delivery
 
 When a resident Activation settles, the manager tells the child's durable direct parent, in the parent's own turn stream, that the child produced everything it is going to. Delivery is unconditional for every child whose id a caller actually received: it does not consider whether the child called `report`, because the endings that most need an account — a token ceiling, a model failure, cancellation, teardown — are exactly the ones where the child never got to choose. A materialization rolled back before its first accepted message stays silent, since that caller was told the child was not established. The message carries the epoch's stop reason, its final assistant content when it produced any, and durable provenance `{ kind: 'subagent-settled', form: 'notice', senderSessionId: <child-id> }` — a different source kind from a child-authored `subagent-report`, so a transcript never credits the child with words the runtime wrote.

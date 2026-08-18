@@ -3,7 +3,7 @@
 // List data never enters zustand; React connects via subscribe/getListSnapshot.
 
 import type {
-  IApiClient, HostFrame, MuxFrame, RpcError, RpcRequest, RpcResult, SessionId,
+  HistoryEntry, IApiClient, HostFrame, MuxFrame, RpcError, RpcRequest, RpcResult, SessionId,
   SessionSummary, SubagentAddress, SubagentCatalog, JobView, WorkspaceId,
 } from '@deepseek-ai/dsh-api-remotes/client'
 // Value import from the inline-safe wire layer (not the connection plugin):
@@ -365,7 +365,11 @@ export class SessionManager {
             ?? result.value.parentAvailable
           this.catalogs.set(parentSessionId, {
             ...result.value,
-            entries: this.withCatalogMutations(result.value.entries, expandableRows, activityRows),
+            entries: this.withCatalogMutations(
+              result.value.entries.filter(entry => entry.kind !== 'child' || entry.surface !== 'side-chat'),
+              expandableRows,
+              activityRows,
+            ),
             parentAvailable,
             state: 'ready',
             error: null,
@@ -412,6 +416,14 @@ export class SessionManager {
       parentAvailableOverride: undefined,
     })
     return operation
+  }
+
+  /** Read a catalog-addressed child without selecting it as the current session. */
+  readSubagentHistory(
+    address: SubagentAddress,
+    options?: { beforeSeq?: number; maxMessages?: number },
+  ): Promise<RpcResult<{ events: HistoryEntry[]; hasMore: boolean; activity?: 'running' | 'inactive' }>> {
+    return this.api.subagents.history({ ...address, ...options }).then(response => response.result)
   }
 
   /**
@@ -800,14 +812,18 @@ export class SessionManager {
           sessionId: frame.sessionId, updatedAt: Date.now(), running: false, blank: frame.blank,
           ...(frame.parentSessionId !== undefined ? { parentSessionId: frame.parentSessionId } : {}),
           ...(frame.origin !== undefined ? { origin: frame.origin } : {}),
+          ...(frame.surface !== undefined ? { surface: frame.surface } : {}),
           ...(frame.cwd !== undefined ? { cwd: frame.cwd } : {}),
           ...(frame.agentPreset !== undefined ? { agentPreset: frame.agentPreset } : {}),
         })
         this.sessions.get(frame.sessionId)?.handleBlank(frame.blank)
-        if (frame.origin === 'subagent' && frame.parentSessionId !== undefined) {
+        if (frame.origin === 'subagent'
+          && frame.surface !== 'side-chat'
+          && frame.parentSessionId !== undefined) {
           this.markCatalogParentExpandable(frame.parentSessionId)
         }
-        if (frame.parentSessionId !== undefined
+        if (frame.surface !== 'side-chat'
+          && frame.parentSessionId !== undefined
           && (this.selected === frame.parentSessionId || this.openCatalogs.has(frame.parentSessionId))) {
           this.scheduleCatalogRefresh(frame.parentSessionId)
         }
@@ -1046,6 +1062,7 @@ export class SessionManager {
         && prev.blank === entry.blank && prev.agentPreset === entry.agentPreset
         && prev.parentSessionId === entry.parentSessionId && prev.cwd === entry.cwd
         && prev.origin === entry.origin && prev.title === entry.title && prev.depth === entry.depth
+        && prev.surface === entry.surface
         && prev.pendingInteraction === entry.pendingInteraction
         && prev.projectionValues === entry.projectionValues
         && prev.completed === entry.completed
@@ -1092,6 +1109,8 @@ function applyMutation(summaries: readonly SessionSummary[], mutation: SessionLi
           ? { parentSessionId: mutation.summary.parentSessionId } : {}),
         ...(existing.origin === undefined && mutation.summary.origin !== undefined
           ? { origin: mutation.summary.origin } : {}),
+        ...(existing.surface === undefined && mutation.summary.surface !== undefined
+          ? { surface: mutation.summary.surface } : {}),
         // Newest wins, not fill-only: a blank-session preset switch replaces
         // the creation-time value, and every producer of this field (the
         // create echo, the select echo, a list row) reports the CURRENT one.
@@ -1099,7 +1118,7 @@ function applyMutation(summaries: readonly SessionSummary[], mutation: SessionLi
           ? { agentPreset: mutation.summary.agentPreset } : {}),
       }
       if (filled.cwd === existing.cwd && filled.parentSessionId === existing.parentSessionId
-        && filled.origin === existing.origin && filled.blank === existing.blank
+        && filled.origin === existing.origin && filled.surface === existing.surface && filled.blank === existing.blank
         && filled.agentPreset === existing.agentPreset) return [...summaries]
       return summaries.map(summary => summary.sessionId === mutation.summary.sessionId ? filled : summary)
     }

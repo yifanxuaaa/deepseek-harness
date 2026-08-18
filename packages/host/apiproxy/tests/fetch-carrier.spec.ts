@@ -114,7 +114,7 @@ function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFra
         return { rpcId: request.rpcId, result: { ok: true, value: { entries: [], parentAvailable: false } } }
       },
       async history(request) {
-        return { rpcId: request.rpcId, result: { ok: true, value: { events: [], hasMore: false } } }
+          return { rpcId: request.rpcId, result: { ok: true, value: { events: [], hasMore: false, activity: 'inactive' as const } } }
       },
       async prompt(request, signal) {
         if (request.payload.content.some(block => block.type === 'text' && block.text === 'hang')) {

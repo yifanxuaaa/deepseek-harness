@@ -10,6 +10,12 @@ The parent's current tool-calling turn is still open when a subagent starts: its
 
 Fork therefore computes the contiguous prefix ending at the last `turn/end`. The child sees all completed parent turns and none of the in-flight turn. If the parent has not completed a turn yet, the seed is empty and the child behaves like a fresh spawn.
 
+When a continuable request declares `surface: "side-chat"`, the provider also
+captures the stable parent surface after that seed. Completed steps from the
+currently open parent turn are delivered through the child request-context
+waterfall, not copied into the child log. Later parent surface changes are
+tracked by the continuation manager's durable cursor and replacement deltas.
+
 The seed transfers conversation history only. The child still receives a fresh flat registration scope; it does not inherit the parent's tool restrictions or authority.
 
 ## Start and capabilities
@@ -58,4 +64,4 @@ Append-only; newly visible content follows the reusable request prefix and does 
 ## Known Limitations and Deferred Work
 
 - **The seed is a one-time snapshot** — the child sees the parent's completed turns as of the fork and nothing the parent logs afterwards; there is no live context sharing.
-- **No shipped composition creates a continuable fork child** — `prepareContinuable` remains implemented and the seam accepts it, but every shipped `cordis.yml` sets `backgroundMode: one-shot` on the fork delegation tool, so the provider's continuable path has no production caller. Reopening it requires the child's system prompt and tool schemas to match the parent's byte for byte, which the [`report` return channel](../tool-subagent-report/README.md) currently prevents. Rationale and the reintroduction condition: [the fork-one-shot Agent Note](../../../.agents/notes/implemented/architecture/2026-08-10-fork-children-stay-one-shot.md).
+- Ordinary delegation compositions still keep fork-bound `backgroundMode: one-shot` because their child prompt/tool surface may differ from the parent's. The explicit side-chat surface is the supported continuable fork path: it owns its context projection and does not rely on ordinary delegation's report-channel prefix assumptions.

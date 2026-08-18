@@ -9,7 +9,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {
-  RpcResult, SessionId, SubagentAddress,
+  HistoryEntry, RpcResult, SessionId, SubagentAddress,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { HostObservable, SessionMaybeProvideInfo } from '@deepseek-ai/dsh-client-ui-slots'
 import type { AgentContext } from '../agents/scope.ts'
@@ -62,6 +62,11 @@ export interface ISessions {
    * @returns completion of the current or newly started refresh.
    */
   refreshSubagents(parentSessionId: SessionId): Promise<void>
+  /** Read a catalog-addressed child without changing the current session. */
+  readSubagentHistory?: (
+    address: SubagentAddress,
+    options?: { beforeSeq?: number; maxMessages?: number },
+  ) => Promise<RpcResult<{ events: HistoryEntry[]; hasMore: boolean; activity?: 'running' | 'inactive' }>>
 
   /**
    * Record the composition one session now runs. The agent-preset seat calls

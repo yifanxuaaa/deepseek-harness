@@ -31,6 +31,10 @@
     "./surface": {
       "types": "./lib/types/surface.d.ts",
       "default": "./lib/types/surface.js"
+    },
+    "./model-context": {
+      "types": "./lib/types/model-context.d.ts",
+      "default": "./lib/types/model-context.js"
     }
   },
   "files": [

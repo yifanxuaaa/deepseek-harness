@@ -483,9 +483,15 @@ export class ReactLoopAgent implements Agent {
     }
     signal.throwIfAborted()
 
+    const contextMessages = await this.dispatch.waterfall(
+      'agent/request-context',
+      { messages: boundaryMessages, turn, step, signal },
+      () => Promise.resolve(boundaryMessages),
+    )
+    signal.throwIfAborted()
     const request = markAgentLoopRequest(deepFreeze({
       ...header.config,
-      messages: boundaryMessages,
+      messages: contextMessages,
       ...header.system !== undefined ? { system: header.system } : {},
       ...header.tools !== undefined ? { tools: header.tools } : {},
       sessionId: this.session.id,

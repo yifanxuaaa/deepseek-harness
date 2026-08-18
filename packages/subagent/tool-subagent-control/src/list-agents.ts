@@ -174,12 +174,14 @@ export function apply(ctx: Context): void {
         case 'children': {
           const entries = await ctx.subagents.listChildren(parent.id, exec.signal)
           return entries
+            .filter(entry => entry.kind !== 'child' || entry.surface !== 'side-chat')
             .map(entry => project(ctx.agents, entry))
             .filter(entry => entry !== undefined)
         }
         case 'descendants': {
           const entries = await ctx.subagents.listDescendants(parent.id, exec.signal)
           return entries
+            .filter(entry => entry.kind !== 'child' || entry.surface !== 'side-chat')
             .map(entry => project(ctx.agents, entry, entry))
             .filter(entry => entry !== undefined)
         }
