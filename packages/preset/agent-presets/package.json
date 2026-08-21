@@ -51,6 +51,7 @@
   },
   "dependencies": {
     "js-yaml": "^4.1.0",
+    "yaml": "^2.9.0",
     "@deepseek-ai/schemastery": "workspace:^"
   },
   "devDependencies": {

@@ -12,9 +12,12 @@
  * @module @deepseek-ai/dsh-agent-presets/authoring
  */
 
+import { createHash } from 'node:crypto'
 import { chmod, cp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { parseDocument } from 'yaml'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import type { JsonValue } from '@deepseek-ai/dsh-session'
 import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import { METADATA_FILE, renderPresetMetadata } from './metadata.ts'
 import { PRESET_ID, type AgentPreset, type PresetRoot } from './preset.ts'
@@ -77,6 +80,99 @@ export function writableRoot(roots: readonly PresetRoot[]): string {
  */
 export async function readComposition(preset: AgentPreset): Promise<string> {
   return await readFile(preset.path, 'utf8')
+}
+
+export interface PresetPluginView {
+  readonly id: string
+  readonly name: string
+  readonly disabled: boolean
+  readonly config?: JsonValue
+}
+
+export interface PresetCompositionView {
+  readonly revision: string
+  readonly plugins: readonly PresetPluginView[]
+}
+
+export type PresetCompositionMutation =
+  | { readonly op: 'set-disabled'; readonly pluginId: string; readonly disabled: boolean }
+  | { readonly op: 'set-config'; readonly pluginId: string; readonly config: JsonValue }
+
+export class PresetRevisionConflictError extends Error {
+  constructor(readonly expected: string, readonly actual: string) {
+    super(`agent-presets: composition changed since it was opened (expected ${expected}, actual ${actual})`)
+  }
+}
+
+function compositionRevision(content: string): string {
+  return createHash('sha256').update(content).digest('hex').slice(0, 16)
+}
+
+function compositionView(content: string): PresetCompositionView {
+  const document = parseDocument(content)
+  if (document.errors.length > 0) throw document.errors[0]
+  const rows = document.toJS() as unknown
+  if (!Array.isArray(rows)) throw new Error('agent preset composition must be a YAML sequence')
+  return {
+    revision: compositionRevision(content),
+    plugins: rows.map((row, index): PresetPluginView => {
+      if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+        throw new Error(`agent preset row ${String(index + 1)} must be a map`)
+      }
+      const value = row as Record<string, unknown>
+      if (typeof value.id !== 'string' || typeof value.name !== 'string') {
+        throw new Error(`agent preset row ${String(index + 1)} must have string id and name`)
+      }
+      return {
+        id: value.id,
+        name: value.name,
+        disabled: value.disabled === true,
+        ...value.config === undefined ? {} : { config: value.config as JsonValue },
+      }
+    }),
+  }
+}
+
+export async function inspectComposition(preset: AgentPreset): Promise<PresetCompositionView> {
+  return compositionView(await readComposition(preset))
+}
+
+function assertWritablePreset(roots: readonly PresetRoot[], preset: AgentPreset): void {
+  if (preset.trust !== 'user') {
+    throw new PresetNotWritableError(preset.id, 'it ships with the deployment')
+  }
+  const dir = join(writableRoot(roots), preset.id)
+  if (!isAbsolute(preset.path) || !preset.path.startsWith(dir)) {
+    throw new PresetNotWritableError(preset.id, 'it does not live under the writable preset root')
+  }
+}
+
+export async function mutateComposition(
+  roots: readonly PresetRoot[],
+  preset: AgentPreset,
+  expectedRevision: string,
+  mutation: PresetCompositionMutation,
+): Promise<PresetCompositionView> {
+  assertWritablePreset(roots, preset)
+  return await withFileLock(preset.path, async () => {
+    const content = await readComposition(preset)
+    const current = compositionView(content)
+    if (current.revision !== expectedRevision) {
+      throw new PresetRevisionConflictError(expectedRevision, current.revision)
+    }
+    const index = current.plugins.findIndex(plugin => plugin.id === mutation.pluginId)
+    if (index < 0) throw new Error(`agent preset plugin "${mutation.pluginId}" not found`)
+    const document = parseDocument(content)
+    if (mutation.op === 'set-disabled') {
+      if (mutation.disabled) document.setIn([index, 'disabled'], true)
+      else document.deleteIn([index, 'disabled'])
+    } else {
+      document.setIn([index, 'config'], mutation.config)
+    }
+    const rendered = document.toString()
+    await writeFileAtomic(preset.path, rendered, { mode: 0o600, dirMode: 0o700 })
+    return compositionView(rendered)
+  })
 }
 
 /** Whether anything occupies the path (cp's own errorOnExist backstops races). */
@@ -183,14 +279,7 @@ export async function deleteComposition(
   roots: readonly PresetRoot[],
   preset: AgentPreset,
 ): Promise<void> {
-  if (preset.trust !== 'user') {
-    throw new PresetNotWritableError(preset.id, 'it ships with the deployment')
-  }
+  assertWritablePreset(roots, preset)
   const dir = join(writableRoot(roots), preset.id)
-  // Belt and braces over the id pattern: the resolved directory must still be
-  // the one the writable root owns, whatever discovery reported.
-  if (!isAbsolute(preset.path) || !preset.path.startsWith(dir)) {
-    throw new PresetNotWritableError(preset.id, 'it does not live under the writable preset root')
-  }
   await rm(dir, { recursive: true, force: true })
 }

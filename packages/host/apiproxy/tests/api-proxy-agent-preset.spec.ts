@@ -52,6 +52,7 @@ function roster(ids: readonly string[], userIds: readonly string[] = []): unknow
       return Promise.resolve(presetOf(wanted))
     },
     mount: (_ctx: Context, id?: string) => Promise.resolve(presetOf(id ?? ids[0] ?? '')),
+    composedPreset: () => undefined,
     // What a real mount leaves behind: a service instance only the agent that
     // mounted it can be used to address. The doubles are per agent so a test
     // can tell "this session's" from "some session's".
@@ -61,6 +62,16 @@ function roster(ids: readonly string[], userIds: readonly string[] = []): unknow
     },
     authorable: true,
     read: (id: string) => Promise.resolve(`# ${id}\n- id: x\n  name: y\n`),
+    inspect: () => Promise.resolve({
+      revision: 'rev-1',
+      plugins: [{ id: 'x', name: 'y', disabled: false }],
+    }),
+    mutate: (id: string, expectedRevision: string) => {
+      if (!ids.includes(id)) return Promise.reject(new UnknownPresetError(id, ids))
+      if (trustOf(id) !== 'user') return Promise.reject(new Error('ships with the deployment'))
+      if (expectedRevision !== 'rev-1') return Promise.reject(new Error('composition changed'))
+      return Promise.resolve({ revision: 'rev-2', plugins: [] })
+    },
     copy: (from: string, id: string) => {
       if (!ids.includes(from)) return Promise.reject(new UnknownPresetError(from, ids))
       if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) return Promise.reject(new InvalidPresetIdError(id))
@@ -113,6 +124,13 @@ async function harness(
   await ctx.plugin(UserQuestionService)
   ctx.provide('sessionPersistence', (persistence ?? { list: () => Promise.resolve([]) }) as never)
   if (presets !== undefined) ctx.provide('agentPresets', roster(presets, options.userIds) as never)
+  ctx.provide('tools', {
+    schemas: (scope: { agentPreset?: string }) => [{
+      name: `tool-${scope.agentPreset ?? 'global'}`,
+      description: 'Effective tool.',
+      parameters: { type: 'object', properties: {} },
+    }],
+  } as never)
 
   const factory: AgentFactory = {
     async createAgent(_ownerCtx, options) {
@@ -479,6 +497,23 @@ describe('authoring over the wire', () => {
     // starts from, and trust is what tells a surface to say so.
     expect(response.result.value.trust).toBe('system')
     expect(response.result.value.content).toContain('- id: x')
+    expect(response.result.value).toMatchObject({
+      revision: 'rev-1',
+      plugins: [{ id: 'x', name: 'y', disabled: false }],
+      tools: [{ name: 'tool-standard', description: 'Effective tool.' }],
+    })
+  })
+
+  it('mutates a custom composition through structured input', async () => {
+    const { api } = await harness(['standard', 'mine'], undefined, { userIds: ['mine'] })
+
+    const response = await api.agentPresets.mutate(request({
+      agentPreset: 'mine',
+      expectedRevision: 'rev-1',
+      mutation: { op: 'set-disabled', pluginId: 'x', disabled: true },
+    }))
+
+    expect(response.result.ok).toBe(true)
   })
 
   it('copies a preset under a new id', async () => {

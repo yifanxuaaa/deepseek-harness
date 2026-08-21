@@ -30,7 +30,8 @@ import type {} from '@deepseek-ai/dsh-agent'
 import { settingsNamespace, type SettingsScope, type default as SettingsService } from '@deepseek-ai/dsh-settings'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { discoverPresets, USER_PRESET_DIR } from './discovery.ts'
-import { copyComposition, deleteComposition, readComposition } from './authoring.ts'
+import { copyComposition, deleteComposition, inspectComposition, mutateComposition, readComposition } from './authoring.ts'
+import type { PresetCompositionMutation, PresetCompositionView } from './authoring.ts'
 import { mountPreset, serviceForAgent, standingMountFor } from './mount.ts'
 import { PresetExistsError } from './authoring.ts'
 import { PresetMountError, UnknownPresetError, type AgentPreset, type Config, type PresetRoot } from './preset.ts'
@@ -60,7 +61,8 @@ export {
 } from './mount.ts'
 export {
   copyComposition, deleteComposition, InvalidPresetIdError, PresetExistsError,
-  PresetNotWritableError, readComposition, writableRoot,
+  inspectComposition, mutateComposition, PresetNotWritableError, PresetRevisionConflictError,
+  readComposition, writableRoot, type PresetCompositionMutation, type PresetCompositionView,
 } from './authoring.ts'
 export { resolveSessionPreset, type PresetBearingSession } from './session.ts'
 export { PresetMountError, UnknownPresetError } from './preset.ts'
@@ -360,6 +362,17 @@ export class AgentPresets extends Service {
    */
   async read(id: string): Promise<string> {
     return await readComposition(await this.resolve(id))
+  }
+
+  async inspect(id: string): Promise<PresetCompositionView> {
+    return await inspectComposition(await this.resolve(id))
+  }
+
+  async mutate(id: string, expectedRevision: string, mutation: PresetCompositionMutation): Promise<PresetCompositionView> {
+    const preset = await this.resolve(id)
+    const view = await mutateComposition(this.resolvedRoots, preset, expectedRevision, mutation)
+    this.standing.delete(id)
+    return view
   }
 
   /**

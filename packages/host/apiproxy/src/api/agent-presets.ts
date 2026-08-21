@@ -10,6 +10,7 @@
  */
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { JsonValue } from '@deepseek-ai/dsh-session'
 import type { RpcRequest, RpcResponse } from './rpc.ts'
 
 /** One preset the deployment can compose a session's agent from. */
@@ -41,6 +42,22 @@ export interface AgentPresetEntry {
    */
   readonly broken?: string
 }
+
+export interface AgentPresetPluginEntry {
+  readonly id: string
+  readonly name: string
+  readonly disabled: boolean
+  readonly config?: JsonValue
+}
+
+export interface AgentPresetToolEntry {
+  readonly name: string
+  readonly description: string
+}
+
+export type AgentPresetMutation =
+  | { readonly op: 'set-disabled'; readonly pluginId: string; readonly disabled: boolean }
+  | { readonly op: 'set-config'; readonly pluginId: string; readonly config: JsonValue }
 
 /** agent-preset-domain unary methods (the map key agentPreset.* of RpcMethodMap). */
 export interface AgentPresetsApi {
@@ -84,7 +101,17 @@ export interface AgentPresetsApi {
     content: string
     name?: string
     description?: string
+    revision: string
+    plugins: readonly AgentPresetPluginEntry[]
+    tools: readonly AgentPresetToolEntry[]
   }>>
+
+  /** Apply one revision-checked structured change to a locally authored preset. */
+  mutate(request: RpcRequest<{
+    agentPreset: string
+    expectedRevision: string
+    mutation: AgentPresetMutation
+  }>): Promise<RpcResponse<{ agentPreset: string }>>
 
   /**
    * Create a locally authored preset by copying an existing one whole.

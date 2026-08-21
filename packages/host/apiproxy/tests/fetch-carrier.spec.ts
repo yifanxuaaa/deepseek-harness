@@ -204,8 +204,11 @@ function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFra
         return Promise.resolve({ rpcId: request.rpcId, result: { ok: true as const, value } })
       },
       read(request: RpcRequest<{ agentPreset: string }>) {
-        const value = { agentPreset: request.payload.agentPreset, trust: 'user' as const, content: '' }
+        const value = { agentPreset: request.payload.agentPreset, trust: 'user' as const, content: '', revision: 'r1', plugins: [], tools: [] }
         return Promise.resolve({ rpcId: request.rpcId, result: { ok: true as const, value } })
+      },
+      mutate(request: RpcRequest<{ agentPreset: string }>) {
+        return Promise.resolve({ rpcId: request.rpcId, result: { ok: true as const, value: { agentPreset: request.payload.agentPreset } } })
       },
       copy(request: RpcRequest<{ from: string; agentPreset: string }>) {
         const value = { agentPreset: request.payload.agentPreset }
@@ -380,7 +383,7 @@ describe('unary round trip (handler ⇄ client, no network)', () => {
     expect((await c.agentPresets.select({ sessionId: 's' as never, agentPreset: 'minimal' })).result)
       .toEqual({ ok: true, value: { agentPreset: 'minimal' } })
     expect((await c.agentPresets.read({ agentPreset: 'mine' })).result).toEqual({
-      ok: true, value: { agentPreset: 'mine', trust: 'user', content: '' },
+      ok: true, value: { agentPreset: 'mine', trust: 'user', content: '', revision: 'r1', plugins: [], tools: [] },
     })
     expect((await c.agentPresets.copy({ from: 'standard', agentPreset: 'mine' })).result)
       .toEqual({ ok: true, value: { agentPreset: 'mine' } })

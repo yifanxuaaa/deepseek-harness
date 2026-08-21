@@ -3059,13 +3059,31 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         if (presets === undefined) return err(request, noRoster(agentPreset))
         try {
           const preset = await presets.resolve(agentPreset)
+          const composition = await presets.inspect(preset.id)
+          const live = ctx.agents.roots().find(agent => presets.composedPreset(agent.ctx) === preset.id)
+          const scope = live ?? await presets.standingKeyFor(preset.id)
           return ok(request, {
             agentPreset: preset.id,
             trust: preset.trust,
             content: await presets.read(preset.id),
+            revision: composition.revision,
+            plugins: composition.plugins,
+            tools: ctx.tools.schemas(scope).map(({ name, description }) => ({ name, description })),
             ...preset.name === undefined ? {} : { name: preset.name },
             ...preset.description === undefined ? {} : { description: preset.description },
           })
+        } catch (error: unknown) {
+          return err(request, presetError(agentPreset, error))
+        }
+      },
+
+      async mutate(request) {
+        const { agentPreset, expectedRevision, mutation } = request.payload
+        const presets = ctx.get('agentPresets')
+        if (presets === undefined) return err(request, noRoster(agentPreset))
+        try {
+          await presets.mutate(agentPreset, expectedRevision, mutation)
+          return ok(request, { agentPreset })
         } catch (error: unknown) {
           return err(request, presetError(agentPreset, error))
         }

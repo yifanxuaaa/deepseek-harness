@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { RequestPayload, ResponseValue } from './rpc-map.ts'
 import type { Wire } from './rpc.schema.ts'
 import { sessionIdSchema } from './sessions.schema.ts'
-import type { AgentPresetEntry } from './agent-presets.ts'
+import type { AgentPresetEntry, AgentPresetMutation, AgentPresetPluginEntry, AgentPresetToolEntry } from './agent-presets.ts'
 
 /** AgentPresetEntry row of agentPreset.list. */
 export const agentPresetEntrySchema = z.object({
@@ -46,6 +46,18 @@ export const agentPresetReadRequestSchema = z.object({
   agentPreset: z.string().min(1),
 }) satisfies z.ZodType<Wire<RequestPayload<'agentPreset.read'>>>
 
+const agentPresetPluginEntrySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  disabled: z.boolean(),
+  config: z.json().optional(),
+}) satisfies z.ZodType<Wire<AgentPresetPluginEntry>>
+
+const agentPresetToolEntrySchema = z.object({
+  name: z.string().min(1),
+  description: z.string(),
+}) satisfies z.ZodType<Wire<AgentPresetToolEntry>>
+
 /** agentPreset.read response value. */
 export const agentPresetReadValueSchema = z.object({
   agentPreset: z.string(),
@@ -53,7 +65,23 @@ export const agentPresetReadValueSchema = z.object({
   content: z.string(),
   name: z.string().optional(),
   description: z.string().optional(),
+  revision: z.string().min(1),
+  plugins: z.array(agentPresetPluginEntrySchema),
+  tools: z.array(agentPresetToolEntrySchema),
 }) satisfies z.ZodType<Wire<ResponseValue<'agentPreset.read'>>>
+
+export const agentPresetMutateRequestSchema = z.object({
+  agentPreset: z.string().min(1),
+  expectedRevision: z.string().min(1),
+  mutation: z.discriminatedUnion('op', [
+    z.object({ op: z.literal('set-disabled'), pluginId: z.string().min(1), disabled: z.boolean() }),
+    z.object({ op: z.literal('set-config'), pluginId: z.string().min(1), config: z.json() }),
+  ]),
+}) satisfies z.ZodType<Wire<{ agentPreset: string; expectedRevision: string; mutation: AgentPresetMutation }>>
+
+export const agentPresetMutateValueSchema = z.object({
+  agentPreset: z.string(),
+}) satisfies z.ZodType<Wire<ResponseValue<'agentPreset.mutate'>>>
 
 /** agentPreset.copy request payload. */
 export const agentPresetCopyRequestSchema = z.object({

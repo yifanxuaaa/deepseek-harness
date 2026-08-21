@@ -189,6 +189,41 @@ describe('deleting a preset', () => {
   })
 })
 
+describe('editing a preset composition', () => {
+  it('toggles a plugin without discarding untouched comments', async () => {
+    await seedPreset(userRoot, 'mine', {
+      composition: '# keep this\n- id: tool-alpha\n  name: ../../plugins/contribute.js\n',
+    })
+    const opened = await ctx.agentPresets.inspect('mine')
+
+    const changed = await ctx.agentPresets.mutate('mine', opened.revision, {
+      op: 'set-disabled', pluginId: 'tool-alpha', disabled: true,
+    })
+
+    expect(changed.plugins[0]).toMatchObject({ id: 'tool-alpha', disabled: true })
+    expect(await readFile(join(userRoot, 'mine', COMPOSITION_FILE), 'utf8'))
+      .toContain('# keep this')
+  })
+
+  it('refuses stale and shipped edits', async () => {
+    await ctx.agentPresets.copy('standard', 'mine')
+    const opened = await ctx.agentPresets.inspect('mine')
+    const pluginId = opened.plugins[0]?.id
+    if (pluginId === undefined) throw new Error('fixture has no plugin')
+    await ctx.agentPresets.mutate('mine', opened.revision, {
+      op: 'set-disabled', pluginId, disabled: true,
+    })
+
+    await expect(ctx.agentPresets.mutate('mine', opened.revision, {
+      op: 'set-disabled', pluginId, disabled: false,
+    })).rejects.toThrow(/composition changed/)
+    const shipped = await ctx.agentPresets.inspect('standard')
+    await expect(ctx.agentPresets.mutate('standard', shipped.revision, {
+      op: 'set-disabled', pluginId: shipped.plugins[0]?.id ?? '', disabled: true,
+    })).rejects.toThrow(/ships with the deployment/)
+  })
+})
+
 describe('a deployment with more than one user root', () => {
   it('refuses to delete a preset the writable root does not own', async () => {
     const second = await mkdtemp(join(tmpdir(), 'dsh-preset-second-'))

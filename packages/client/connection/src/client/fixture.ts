@@ -2819,8 +2819,12 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
           agentPreset,
           trust: preset.trust,
           content: preset.content,
+          revision: 'fixture-revision',
+          plugins: [],
+          tools: [],
         })
       },
+      mutate: request => ok(request, { agentPreset: request.payload.agentPreset }),
       copy: (request) => {
         const { from, agentPreset } = request.payload
         const source = fixturePresets.get(from)
@@ -3207,6 +3211,7 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'agentPreset.list': return this.api.agentPresets.list(request)
       case 'agentPreset.select': return this.api.agentPresets.select(request)
       case 'agentPreset.read': return this.api.agentPresets.read(request)
+      case 'agentPreset.mutate': return this.api.agentPresets.mutate(request)
       case 'agentPreset.copy': return this.api.agentPresets.copy(request)
       case 'agentPreset.openDocument': return this.api.agentPresets.openDocument(request, new AbortController().signal)
       case 'agentPreset.remove': return this.api.agentPresets.remove(request)
